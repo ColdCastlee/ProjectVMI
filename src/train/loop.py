@@ -274,6 +274,8 @@ def train_run(cfg, processed, runs_dir, runs_csv, device=None, stop_at=None, rer
     t0 = time.time()
     model.train()
     for x, y in steps:
+        if hasattr(model, "set_training_epoch"):
+            model.set_training_epoch(state["step"] // order.per_epoch)
         with autocast(device, amp):
             loss = F.cross_entropy(model(x), y, weight=w, ignore_index=IGNORE)
         opt.zero_grad(set_to_none=True)

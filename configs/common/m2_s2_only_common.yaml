@@ -1,0 +1,24 @@
+method: m2-image
+prefix: m2
+variant: s2-july2019-only-cnn32-unet32-lr1e3-nocw-nearest0706
+sources:
+- s2_july2019_nearest0706
+head: s2_only
+widths:
+- 32
+- 64
+- 128
+dropout: 0.1
+lr: 0.001
+weight_decay: 0.0001
+schedule: cosine
+class_weighting: none
+steps: 3600
+batch_size: 32
+eval_batch_size: 32
+eval_every: 45
+checkpoint_every: 225
+stats_patches: 400
+amp: true
+data_on_device: false
+workers: 0
