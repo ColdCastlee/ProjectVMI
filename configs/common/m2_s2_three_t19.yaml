@@ -1,0 +1,21 @@
+# Three-date Sentinel-2 CNN + fixed TESSERA, with the common training recipe.
+method: m2-image
+prefix: m2
+variant: s2-three2019-rotation-t19-cnn32-unet32-lr1e3-nocw
+sources: [tessera_2019, s2_spring2019, s2_july2019, s2_late2019]
+head: s2_three_fusion
+widths: [32, 64, 128]
+dropout: 0.1
+lr: 0.001
+weight_decay: 0.0001
+schedule: cosine
+class_weighting: none
+steps: 3600
+batch_size: 32
+eval_batch_size: 32
+eval_every: 45
+checkpoint_every: 225
+stats_patches: 400
+amp: true
+data_on_device: false
+workers: 0

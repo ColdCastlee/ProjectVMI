@@ -74,15 +74,77 @@ class GatedFusionUNet(nn.Module):
         return self.unet(a * self.proj[0](x1) + (1 - a) * self.proj[1](x2))
 
 
+class SentinelTesseraUNet(nn.Module):
+    """Input order follows sources: TESSERA (128), then Sentinel-2 (10)."""
+
+    def __init__(self, n_classes=19, widths=(32, 64, 128), dropout=0.1):
+        super().__init__()
+        self.image_encoder = conv_block(10, 32)
+        self.unet = LightUNet(160, n_classes, tuple(widths), dropout)
+
+    def forward(self, x):
+        tessera, image = torch.split(x, [128, 10], dim=1)
+        features = torch.cat([tessera, self.image_encoder(image)], dim=1)
+        return self.unet(features)
+
+
+class ThreeDateSentinelTesseraUNet(SentinelTesseraUNet):
+    """Three fixed dates. Rotate dates during training, average probabilities in eval."""
+
+    def __init__(self, n_classes=19, widths=(32, 64, 128), dropout=0.1):
+        super().__init__(n_classes, widths, dropout)
+        self.training_epoch = 0
+
+    def set_training_epoch(self, epoch):
+        self.training_epoch = int(epoch)
+
+    def forward(self, x):
+        tessera = x[:, :128]
+        images = torch.split(x[:, 128:], 10, dim=1)
+        if self.training:
+            image = images[self.training_epoch % 3]
+            return self.unet(torch.cat([tessera, self.image_encoder(image)], dim=1))
+        probabilities = [
+            self.unet(torch.cat([tessera, self.image_encoder(image)], dim=1)).float().softmax(1)
+            for image in images
+        ]
+        return torch.stack(probabilities).mean(0).clamp_min(1e-12).log()
+
+
+
+class S2OnlyUNet(nn.Module):
+    """CNN Sentinel-2 suivi du même LightUNet."""
+
+    def __init__(self, n_classes=19, widths=(32, 64, 128), dropout=0.1):
+        super().__init__()
+        self.image_encoder = conv_block(10, 32)
+        self.unet = LightUNet(32, n_classes, tuple(widths), dropout)
+
+    def forward(self, image):
+        return self.unet(self.image_encoder(image))
+
+
 def build_head(name, in_channels, n_classes=19, widths=(32, 64, 128), dropout=0.1, splits=None):
     """splits: input channels of each source (needed by the gated head only)."""
+    if name == "s2_three_fusion":
+        if in_channels != 158 or list(splits or []) != [128, 10, 10, 10]:
+            raise ValueError("Sources attendues : TESSERA, printemps, juillet, fin août.")
+        return ThreeDateSentinelTesseraUNet(n_classes, tuple(widths), dropout)
+    if name == "s2_fusion":
+        if in_channels != 138 or list(splits or []) != [128, 10]:
+            raise ValueError("s2_fusion requires sources ordered as TESSERA (128), S2 (10).")
+        return SentinelTesseraUNet(n_classes, tuple(widths), dropout)
+    if name == "s2_only":
+        if in_channels != 10:
+            raise ValueError("S2 seul attend 10 canaux.")
+        return S2OnlyUNet(n_classes, tuple(widths), dropout)
     if name == "unet":
         return LightUNet(in_channels, n_classes, tuple(widths), dropout)
     if name == "gated":
         if splits is None or sum(splits) != in_channels:
             raise ValueError(f"gated head: channels per source {splits} do not add up to {in_channels}")
         return GatedFusionUNet(splits, n_classes, tuple(widths), dropout)
-    raise ValueError(f"unknown head {name!r}: use 'unet' or 'gated'")
+    raise ValueError(f"unknown head {name!r}: use 'unet', 'gated' or 's2_fusion'")
 
 
 def count_parameters(model):
